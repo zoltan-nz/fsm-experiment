@@ -1,11 +1,12 @@
-mod ws;
+mod fsm;
 mod types;
+mod ws;
 
+use crate::ws::ws_handler;
 use anyhow::Result;
 use axum::Router;
 use axum::routing::get;
 use tokio::net::TcpListener;
-use crate::ws::ws_handler;
 
 #[tokio::main]
 async fn main() -> Result<()> {
