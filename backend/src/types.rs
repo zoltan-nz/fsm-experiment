@@ -23,6 +23,12 @@ pub struct WsPayloadRun {
     pub command: String,
     pub args: Vec<String>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "ws-payload-ping.ts")]
+pub struct WsPayloadPing {
+    pub elapsed: u64,
+}
+
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
 #[serde(tag = "type", content = "payload")]
@@ -31,4 +37,14 @@ pub enum WsMessage {
     State(TaskState),
     Log(WsPayloadLog),
     Run(WsPayloadRun),
+    Ping(WsPayloadPing)
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, TS)]
+#[ts(export, export_to = "ws-envelope.ts")]
+pub struct WsEnvelope {
+    pub correlation_id: String,
+
+    #[serde(flatten)]
+    pub message: WsMessage,
 }

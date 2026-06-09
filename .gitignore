@@ -1,0 +1,8 @@
+# TLS certificates — generate locally, never commit
+backend/certs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+.playwright-mcp
