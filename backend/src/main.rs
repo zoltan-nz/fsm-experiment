@@ -1,5 +1,6 @@
 mod fsm;
 mod state;
+mod task;
 mod types;
 mod ws;
 
@@ -22,8 +23,13 @@ const FRONTEND_DIR: &str = "../frontend/build";
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let sandbox_root = std::env::temp_dir().join("fsm-sandbox");
+    tokio::fs::create_dir_all(&sandbox_root).await?;
+    println!("Sandbox root: {}", sandbox_root.display());
+
     let state = AppState {
         task_state: Arc::new(Mutex::new(TaskState::Pending)),
+        sandbox_root: Arc::new(sandbox_root),
     };
 
     let routes = Router::new()

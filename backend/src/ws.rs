@@ -1,4 +1,5 @@
 use crate::state::AppState;
+use crate::task;
 use crate::types::{WsEnvelope, WsMessage, WsPayloadPing};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use axum::extract::{State, WebSocketUpgrade};
@@ -6,11 +7,9 @@ use axum::http::Version;
 use axum::response::IntoResponse;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
-use std::io::Bytes;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, mpsc};
-use uuid::uuid;
 
 const HEARTBEAT_INTERVAL_SECS: Duration = Duration::from_secs(5);
 const CLIENT_TIMEOUT_SECS: Duration = Duration::from_secs(3600);
@@ -26,7 +25,7 @@ pub async fn ws_handler(
     ws.on_upgrade(|socket| handle_socket(socket, state))
 }
 
-async fn handle_socket(socket: WebSocket, _state: AppState) {
+async fn handle_socket(socket: WebSocket, state: AppState) {
     let (sender, receiver) = socket.split();
 
     let (tx, rx) = mpsc::channel::<WsEnvelope>(8);
@@ -36,12 +35,32 @@ async fn handle_socket(socket: WebSocket, _state: AppState) {
     let last_seen_for_heartbeat = last_seen.clone();
     let tx_for_heartbeat = tx.clone();
 
-    tokio::spawn(read(receiver, last_seen_for_read, tx.clone()));
+    push_current_state(&state, &tx).await;
+
+    tokio::spawn(read(receiver, last_seen_for_read, tx.clone(), state));
     tokio::spawn(heartbeat(tx_for_heartbeat, last_seen_for_heartbeat));
     tokio::spawn(write(sender, rx));
 }
 
-async fn read(mut receiver: SplitStream<WebSocket>, last_seen: Arc<Mutex<Instant>>, tx: mpsc::Sender<WsEnvelope>) {
+/// Sync a (re)connecting client with the current FSM state.
+async fn push_current_state(state: &AppState, tx: &mpsc::Sender<WsEnvelope>) {
+    let snapshot = state.task_state.lock().await.clone(); // guard dropped here
+
+    let envelope = WsEnvelope {
+        correlation_id: uuid::Uuid::new_v4().to_string(),
+        message: WsMessage::State(snapshot),
+    };
+    if tx.send(envelope).await.is_err() {
+        println!("Failed to push initial state.");
+    }
+}
+
+async fn read(
+    mut receiver: SplitStream<WebSocket>,
+    last_seen: Arc<Mutex<Instant>>,
+    tx: mpsc::Sender<WsEnvelope>,
+    state: AppState,
+) {
     while let Some(result) = receiver.next().await {
         match result {
             Ok(msg) => {
@@ -53,12 +72,10 @@ async fn read(mut receiver: SplitStream<WebSocket>, last_seen: Arc<Mutex<Instant
                     Message::Pong(data) => {
                         println!("Received pong: {:?}", data);
                     }
-                    Message::Text(text) => {
-                        println!("Received text: {:?}", text);
-                        if let Ok(envelope) = serde_json::from_str::<WsEnvelope>(&text) {
-                            let _ = tx.send(envelope).await;
-                        }
-                    }
+                    Message::Text(text) => match serde_json::from_str::<WsEnvelope>(&text) {
+                        Ok(envelope) => dispatch(envelope, &state, &tx),
+                        Err(err) => println!("Ignoring malformed envelope: {err}"),
+                    },
                     Message::Binary(data) => {
                         println!("Received binary: {:?}", data);
                     }
@@ -73,6 +90,22 @@ async fn read(mut receiver: SplitStream<WebSocket>, last_seen: Arc<Mutex<Instant
                 break;
             }
         }
+    }
+}
+
+/// Route one client envelope. Run requests get their own task so the read
+/// loop stays responsive (Abort will arrive on this loop in a later spec).
+fn dispatch(envelope: WsEnvelope, state: &AppState, tx: &mpsc::Sender<WsEnvelope>) {
+    match envelope.message {
+        WsMessage::Run(run) => {
+            tokio::spawn(task::handle_run(
+                state.clone(),
+                tx.clone(),
+                envelope.correlation_id,
+                run,
+            ));
+        }
+        other => println!("Ignoring client message: {other:?}"),
     }
 }
 
@@ -112,22 +145,12 @@ async fn heartbeat(tx: mpsc::Sender<WsEnvelope>, last_seen: Arc<Mutex<Instant>>)
             break;
         }
 
-        println!(
-            "Sending heartbeat ping. Last seen {:?} seconds ago.",
-            elapsed.as_secs()
-        );
-
-        let payload = serde_json::json!({
-            "type": "ping",
-            "elapsed": elapsed.as_secs(),
-        });
-
         if tx
             .send(WsEnvelope {
                 correlation_id: uuid::Uuid::new_v4().to_string(),
                 message: WsMessage::Ping(WsPayloadPing {
-                    elapsed: elapsed.as_secs()
-                })
+                    elapsed: elapsed.as_secs(),
+                }),
             })
             .await
             .is_err()
