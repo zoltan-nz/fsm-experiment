@@ -1,4 +1,5 @@
 use crate::types::TaskState;
+use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TaskEvent {
@@ -10,7 +11,8 @@ pub enum TaskEvent {
     Retry,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Error)]
+#[error("Invalid transition from {state:?} with event {event:?}")]
 pub struct InvalidTransition {
     pub state: TaskState,
     pub event: TaskEvent,
