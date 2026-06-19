@@ -1,6 +1,9 @@
 # TLS certificates — generate locally, never commit
 backend/certs/
 
+# Watched/protected directory (runtime folder operations)
+backend/tmp/
+
 # OS
 .DS_Store
 Thumbs.db

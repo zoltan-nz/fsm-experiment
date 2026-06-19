@@ -19,3 +19,5 @@ ts-rs = { version = "12.0.1", features = ["serde-compat"] }
 anyhow = "1.0.102"
 thiserror = "2.0.18"
 uuid = { version = "1.23.2", features = ["v4"] }
+chrono = "0.4.45"
+notify = "8.2.0"

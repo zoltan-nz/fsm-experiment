@@ -1,29 +1,51 @@
+mod fs_ops;
 mod fsm;
 mod state;
 mod types;
+mod watch;
 mod ws;
 
 use crate::state::AppState;
-use crate::types::TaskState;
-use crate::ws::{ws_handler};
+use crate::ws::ws_handler;
 use anyhow::Result;
 use axum::Router;
-use axum::routing::{get, on};
 use axum::routing::MethodFilter;
+use axum::routing::{get, on};
 use axum_server::tls_rustls::RustlsConfig;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::broadcast;
 use tower_http::services::{ServeDir, ServeFile};
 
 /// Built SvelteKit SPA (adapter-static output). Serving it here puts the page and
 /// the WebSocket on one h2 origin, so the browser upgrades the WS via Extended CONNECT.
 const FRONTEND_DIR: &str = "../frontend/build";
 
+/// Default protected/watched directory when `WATCHED_DIR` is unset. Relative to
+/// the backend working dir (cwd), so this is `backend/tmp`.
+const DEFAULT_WATCHED_DIR: &str = "./tmp";
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Resolve and ensure the watched directory exists.
+    let watched_dir =
+        std::env::var("WATCHED_DIR").unwrap_or_else(|_| DEFAULT_WATCHED_DIR.to_string());
+    let watched_dir = Arc::new(PathBuf::from(watched_dir));
+    std::fs::create_dir_all(watched_dir.as_path())?;
+    println!("Watching folder: {}", watched_dir.display());
+
+    // Fan-out channel for folder snapshots: the watcher and the `List` command
+    // publish here, every WebSocket connection subscribes.
+    let (folders_tx, _) = broadcast::channel::<Vec<String>>(16);
+
+    // Keep the watcher alive for the lifetime of the process (dropping it stops
+    // watching).
+    let _watcher = watch::start_watcher(watched_dir.clone(), folders_tx.clone())?;
+
     let state = AppState {
-        task_state: Arc::new(Mutex::new(TaskState::Pending)),
+        watched_dir,
+        folders_tx,
     };
 
     let routes = Router::new()
