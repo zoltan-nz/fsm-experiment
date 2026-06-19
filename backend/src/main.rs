@@ -51,7 +51,10 @@ async fn main() -> Result<()> {
     let routes = Router::new()
         .route("/hello", get(|| async { "Hello, World!" }))
         // Accept GET (HTTP/1.1 Upgrade) and CONNECT (HTTP/2 Extended CONNECT, RFC 8441).
-        .route("/ws", on(MethodFilter::GET.or(MethodFilter::CONNECT), ws_handler));
+        .route(
+            "/ws",
+            on(MethodFilter::GET.or(MethodFilter::CONNECT), ws_handler),
+        );
 
     // Unknown paths fall back to index.html so client-side (SPA) routing works.
     let frontend = ServeDir::new(FRONTEND_DIR)

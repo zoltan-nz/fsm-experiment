@@ -9,7 +9,7 @@ pub enum TaskState {
     Completed,
     Failed { reason: String },
     Cancelled,
-    Reset
+    Reset,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -24,7 +24,7 @@ pub struct WsPayloadLog {
 pub enum Command {
     Mkdir,
     Rmdir,
-    List
+    List,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

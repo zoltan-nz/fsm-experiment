@@ -138,8 +138,13 @@ async fn dispatch_command(
         }
         Err(err) => {
             let reason = err.to_string();
-            fsm_state = transition(fsm_state, TaskEvent::Error { reason: reason.clone() })
-                .expect("Running + Error is a valid transition");
+            fsm_state = transition(
+                fsm_state,
+                TaskEvent::Error {
+                    reason: reason.clone(),
+                },
+            )
+            .expect("Running + Error is a valid transition");
             send_log(&tx, &format!("error: {reason}")).await;
         }
     }

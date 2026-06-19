@@ -94,7 +94,10 @@ pub fn remove_folder(root: &Path, name: &str) -> Result<(), FsError> {
     std::fs::remove_dir(&path).map_err(|e| {
         // remove_dir returns an OS error for non-empty dirs; classify it for a
         // friendlier message.
-        if std::fs::read_dir(&path).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        if std::fs::read_dir(&path)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+        {
             FsError::NotEmpty(name.trim().to_string())
         } else {
             FsError::Io(e.to_string())

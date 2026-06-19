@@ -4,4 +4,4 @@
  * Snapshot of the subdirectories in the watched folder. Broadcast to every
  * client on connect and on each filesystem watch event.
  */
-export type WsPayloadFolders = { folders: Array<string>, };
+export type WsPayloadFolders = { folders: Array<string> };
