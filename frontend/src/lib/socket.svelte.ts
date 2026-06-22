@@ -1,33 +1,43 @@
-import { WsReadyState } from '$lib/types/ws-ready-state.js';
-import type { WsEnvelope } from '$lib/types/ws-envelope.js';
-import type { WsMessage } from '$lib/types/ws-message.js';
-import type { Command } from '$lib/types/command.js';
-import type { OperationView } from '$lib/types/operation-view.js';
+import { WsReadyState } from '$lib/types/index.js';
+import type { WsEnvelope, WsMessage, Command, OperationView } from '$lib/types/index.js';
 
-/** Keep the operation history bounded so a long session can't grow unbounded. */
 const MAX_OPERATIONS = 50;
+const INITIAL_DELAY_MS = 1_000;
+const MAX_DELAY_MS = 30_000;
 
 export class FsmSocket {
 	status = $state<WsReadyState>(WsReadyState.connecting);
-	/** Subdirectories of the watched folder, kept in sync via Folders messages. */
 	folders = $state<string[]>([]);
-	/** Tracked operations, most recent first; updated in place as their FSM moves. */
 	operations = $state<OperationView[]>([]);
 	logs = $state<string[]>([]);
-	/** Raw envelopes for the debug panel. */
 	messages = $state<WsEnvelope[]>([]);
 
-	#socket: WebSocket;
+	#url: string;
+	#socket!: WebSocket;
+	#retryDelay = INITIAL_DELAY_MS;
+	#retryTimer: ReturnType<typeof setTimeout> | null = null;
+	#intentionalClose = false;
 
 	constructor(url: string) {
-		this.#socket = new WebSocket(url);
+		this.#url = url;
+		this.#connect();
+		window.addEventListener('online', this.#onOnline);
+	}
+
+	#connect(): void {
+		this.#socket = new WebSocket(this.#url);
 
 		this.#socket.onopen = () => {
 			this.status = WsReadyState.open;
+			this.#retryDelay = INITIAL_DELAY_MS;
 		};
+
 		this.#socket.onclose = () => {
-			this.status = WsReadyState.closed;
+			if (this.#intentionalClose) return;
+			this.status = WsReadyState.reconnecting;
+			this.#scheduleReconnect();
 		};
+
 		this.#socket.onmessage = (event) => {
 			try {
 				const envelope: WsEnvelope = JSON.parse(event.data);
@@ -37,10 +47,29 @@ export class FsmSocket {
 				console.error('Failed to parse message', err);
 			}
 		};
+
 		this.#socket.onerror = (error) => {
 			console.error(error);
 		};
 	}
+
+	#scheduleReconnect(): void {
+		this.#retryTimer = setTimeout(() => {
+			this.#retryTimer = null;
+			this.#connect();
+		}, this.#retryDelay);
+		this.#retryDelay = Math.min(this.#retryDelay * 2, MAX_DELAY_MS);
+	}
+
+	// Arrow field so addEventListener and removeEventListener see the same reference.
+	#onOnline = (): void => {
+		if (this.#intentionalClose || this.status === WsReadyState.open) return;
+		if (this.#retryTimer !== null) {
+			clearTimeout(this.#retryTimer);
+			this.#retryTimer = null;
+		}
+		this.#connect();
+	};
 
 	#apply(envelope: WsEnvelope): void {
 		switch (envelope.type) {
@@ -58,7 +87,6 @@ export class FsmSocket {
 		}
 	}
 
-	/** Upsert an operation by id: replace the matching row, or prepend a new one. */
 	#applyOperation(op: OperationView): void {
 		const index = this.operations.findIndex((o) => o.id === op.id);
 		if (index === -1) {
@@ -100,6 +128,12 @@ export class FsmSocket {
 	}
 
 	close(): void {
+		this.#intentionalClose = true;
+		window.removeEventListener('online', this.#onOnline);
+		if (this.#retryTimer !== null) {
+			clearTimeout(this.#retryTimer);
+			this.#retryTimer = null;
+		}
 		this.#socket.close();
 	}
 }

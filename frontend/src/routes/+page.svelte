@@ -3,9 +3,9 @@
 	import { AppBar, Progress } from '@skeletonlabs/skeleton-svelte';
 	import { Ban, CircleCheck, CircleX, Clock, Folder, FolderPlus, LoaderCircle, RefreshCw, RotateCcw, Terminal, Trash2, Wifi, WifiOff } from '@lucide/svelte';
 	import { FsmSocket } from '$lib/socket.svelte.js';
-	import { WsReadyState } from '$lib/types/ws-ready-state.js';
+	import { WsReadyState } from '$lib/types/index.js';
 	import { taskStateKind, taskStateStage, type TaskStateKind } from '$lib/task-state.js';
-	import type { OperationView } from '$lib/types/operation-view.js';
+	import type { OperationView } from '$lib/types/index.js';
 
 	const socket = new FsmSocket('wss://localhost:3000/api/ws');
 
@@ -100,11 +100,12 @@
 		return reason ? `${operationLabel(latestOp)} — ${reason}` : operationLabel(latestOp);
 	});
 
-	const CONN: Record<WsReadyState, { label: string; icon: Component; class: string }> = {
+	const CONN: Record<WsReadyState, { label: string; icon: Component; class: string; spin?: true }> = {
 		[WsReadyState.open]: { label: 'Connected', icon: Wifi, class: 'preset-tonal-success' },
 		[WsReadyState.connecting]: { label: 'Connecting', icon: Wifi, class: 'preset-tonal-warning' },
 		[WsReadyState.closing]: { label: 'Closing', icon: WifiOff, class: 'preset-tonal-warning' },
-		[WsReadyState.closed]: { label: 'Disconnected', icon: WifiOff, class: 'preset-tonal-error' }
+		[WsReadyState.closed]: { label: 'Disconnected', icon: WifiOff, class: 'preset-tonal-error' },
+		[WsReadyState.reconnecting]: { label: 'Reconnecting…', icon: LoaderCircle, class: 'preset-tonal-warning', spin: true }
 	};
 	const ConnIcon = $derived(CONN[socket.status].icon);
 
@@ -157,7 +158,7 @@
 					</AppBar.Headline>
 					<AppBar.Trail>
 						<span class="badge {CONN[socket.status].class} gap-1.5">
-							<ConnIcon class="size-3.5" />
+							<ConnIcon class="size-3.5 {CONN[socket.status].spin ? 'animate-spin' : ''}" />
 							{CONN[socket.status].label}
 						</span>
 					</AppBar.Trail>

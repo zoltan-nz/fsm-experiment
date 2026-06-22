@@ -1,4 +1,4 @@
-import type { TaskState } from '$lib/types/task-state.js';
+import type { TaskState } from '$lib/types/index.js';
 
 export type TaskStateKind = 'Pending' | 'Running' | 'Completed' | 'Failed' | 'Cancelled' | 'Reset';
 
