@@ -137,3 +137,5 @@ export class FsmSocket {
 		this.#socket.close();
 	}
 }
+
+export const fsmSocket = new FsmSocket('wss://localhost:3000/api/ws');
