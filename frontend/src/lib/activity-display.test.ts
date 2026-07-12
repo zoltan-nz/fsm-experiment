@@ -14,6 +14,10 @@ describe('operationLabel', () => {
 	it('labels list operations without an argument', () => {
 		expect(operationLabel(op({ command: 'list', args: [] }))).toBe('list folders');
 	});
+
+	it('formats a rmdir command with its first argument', () => {
+		expect(operationLabel(op({ command: 'rmdir', args: ['demo'] }))).toBe('rmdir demo');
+	});
 });
 
 describe('operationReason', () => {
