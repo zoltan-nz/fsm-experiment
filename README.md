@@ -51,7 +51,7 @@ One terminal. The backend serves the built SPA, so the WebSocket rides h2.
 cd frontend && pnpm install && pnpm build
 
 # 2. Serve everything from the backend
-cd ../backend && TS_RS_EXPORT_DIR=../frontend/src/lib/types/ cargo run
+cd ../backend && cargo run
 ```
 Open `https://localhost:3000` — the WebSocket connects over **HTTP/2**.
 Stop with `Ctrl-C`.
@@ -59,7 +59,7 @@ Stop with `Ctrl-C`.
 ### Generate TypeScript types
 ```bash
 cd backend
-TS_RS_EXPORT_DIR=../frontend/src/lib/types/ cargo test
+cargo run --bin export_types
 ```
 
 ### Frontend dev server (hot reload)
@@ -67,7 +67,7 @@ For fast UI iteration with HMR. Needs **two terminals** — the backend must be
 running alongside Vite.
 ```bash
 # Terminal A — backend
-cd backend && TS_RS_EXPORT_DIR=../frontend/src/lib/types/ cargo run
+cd backend && cargo run
 
 # Terminal B — Vite dev server
 cd frontend && pnpm dev
