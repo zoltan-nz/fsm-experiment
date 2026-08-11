@@ -76,8 +76,8 @@ export class FsmSocket {
 			case 'Operation':
 				this.#applyOperation(envelope.payload);
 				break;
-			case 'Folders':
-				this.folders = envelope.payload.folders;
+			case 'Entries':
+				this.folders = envelope.payload.entries.map((entry) => entry.name);
 				break;
 			case 'Log':
 				this.logs = [...this.logs, envelope.payload.message];

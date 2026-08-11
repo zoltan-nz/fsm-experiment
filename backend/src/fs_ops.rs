@@ -21,6 +21,10 @@ pub enum FsError {
     NotEmpty(String),
     #[error("{0}")]
     Io(String),
+    #[error("file already exists: {0}")]
+    FileAlreadyExists(String),
+    #[error("file not found: {0}")]
+    FileNotFound(String),
 }
 
 /// Validate that `name` is a single, safe path component: non-empty, no path
@@ -104,6 +108,8 @@ pub fn remove_folder(root: &Path, name: &str) -> Result<(), FsError> {
         }
     })
 }
+
+pub fn list_files() {}
 
 #[cfg(test)]
 mod tests {

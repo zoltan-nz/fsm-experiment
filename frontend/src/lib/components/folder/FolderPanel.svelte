@@ -15,12 +15,7 @@
 			<h2 class="text-sm font-medium text-surface-300">Watched folder</h2>
 			<span class="badge preset-tonal-surface text-xs">{fsmSocket.folders.length}</span>
 		</div>
-		<button
-			type="button"
-			onclick={() => fsmSocket.list()}
-			disabled={!connected}
-			class="btn btn-sm preset-tonal-surface gap-1.5 disabled:cursor-not-allowed disabled:opacity-50"
-		>
+		<button type="button" onclick={() => fsmSocket.list()} disabled={!connected} class="btn gap-1.5 preset-tonal-surface btn-sm disabled:cursor-not-allowed disabled:opacity-50">
 			<RefreshCw class="size-3.5" />
 			Refresh
 		</button>

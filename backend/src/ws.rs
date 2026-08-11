@@ -1,9 +1,9 @@
-use crate::fs_ops;
+use crate::fs_ops::{self, FsError};
 use crate::fsm::{TaskEvent, transition};
 use crate::state::AppState;
 use crate::types::{
-    Command, OperationView, TaskState, WsEnvelope, WsMessage, WsPayloadCommand, WsPayloadFolders,
-    WsPayloadLog, WsPayloadPing,
+    Command, Entry, EntryKind, OperationView, TaskState, WsEnvelope, WsMessage, WsPayloadCommand,
+    WsPayloadEntries, WsPayloadLog, WsPayloadPing,
 };
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use axum::extract::{State, WebSocketUpgrade};
@@ -115,6 +115,7 @@ async fn dispatch_command(
         Command::Mkdir => fs_ops::create_folder(root, &name),
         Command::Rmdir => fs_ops::remove_folder(root, &name),
         Command::List => Ok(()),
+        Command::Touch | Command::Rm => Err(FsError::Io("not implemented yet".into())),
     };
 
     match result {
@@ -134,6 +135,7 @@ async fn dispatch_command(
                 Command::Mkdir | Command::Rmdir => {
                     let _ = state.folders_tx.send(fs_ops::list_folders(root));
                 }
+                Command::Touch | Command::Rm => { /* not implemented yet */ }
             }
         }
         Err(err) => {
@@ -156,7 +158,9 @@ fn describe_success(command: &Command, name: &str) -> String {
     match command {
         Command::Mkdir => format!("created folder \"{name}\""),
         Command::Rmdir => format!("removed folder \"{name}\""),
-        Command::List => "listed folders".to_string(),
+        Command::List => format!("listed contents of \"{name}\""),
+        Command::Touch => format!("created file \"{name}\""),
+        Command::Rm => format!("removed file \"{name}\""),
     }
 }
 
@@ -188,9 +192,20 @@ fn envelope(correlation_id: String, message: WsMessage) -> WsEnvelope {
 }
 
 fn folders_envelope(folders: Vec<String>) -> WsEnvelope {
+    let entries = folders
+        .into_iter()
+        .map(|name| Entry {
+            name,
+            kind: EntryKind::Dir,
+        })
+        .collect::<Vec<Entry>>();
+
     envelope(
         Uuid::new_v4().to_string(),
-        WsMessage::Folders(WsPayloadFolders { folders }),
+        WsMessage::Entries(WsPayloadEntries {
+            path: String::new(),
+            entries,
+        }),
     )
 }
 

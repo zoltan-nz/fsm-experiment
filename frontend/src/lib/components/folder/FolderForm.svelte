@@ -30,7 +30,7 @@
 			disabled={!connected}
 		/>
 	</label>
-	<button type="submit" disabled={!connected} class="btn preset-filled-primary-500 gap-2 disabled:cursor-not-allowed disabled:opacity-50">
+	<button type="submit" disabled={!connected} class="btn gap-2 preset-filled-primary-500 disabled:cursor-not-allowed disabled:opacity-50">
 		<FolderPlus class="size-4" />
 		Create folder
 	</button>

@@ -27,7 +27,7 @@
 						onclick={() => removeFolder(folder)}
 						disabled={!connected}
 						aria-label="Remove {folder}"
-						class="btn-icon btn-icon-sm preset-tonal-error disabled:cursor-not-allowed disabled:opacity-50"
+						class="btn-icon preset-tonal-error btn-icon-sm disabled:cursor-not-allowed disabled:opacity-50"
 					>
 						<Trash2 class="size-4" />
 					</button>

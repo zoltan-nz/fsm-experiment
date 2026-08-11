@@ -18,7 +18,7 @@
 			{:else}
 				{#each fsmSocket.logs as line, i (i)}
 					<li class="flex gap-2">
-						<span class="select-none text-primary-400">›</span>
+						<span class="text-primary-400 select-none">›</span>
 						<span class="break-all">{line}</span>
 					</li>
 				{/each}
