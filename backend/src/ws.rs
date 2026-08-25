@@ -1,8 +1,8 @@
-use crate::fs_ops::{self, FsError};
+use crate::fs_ops::{self, FsError, RelPath};
 use crate::fsm::{TaskEvent, transition};
 use crate::state::AppState;
 use crate::types::{
-    Command, Entry, EntryKind, OperationView, TaskState, WsEnvelope, WsMessage, WsPayloadCommand,
+    Command, Entry, OperationView, TaskState, WsEnvelope, WsMessage, WsPayloadCommand,
     WsPayloadEntries, WsPayloadLog, WsPayloadPing,
 };
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use chrono::Utc;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, broadcast, mpsc};
@@ -35,16 +36,22 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let (sender, receiver) = socket.split();
     let (tx, rx) = mpsc::channel::<WsEnvelope>(32);
 
-    // Push an initial folder snapshot so a freshly-connected client renders the
-    // current state of the watched directory immediately.
-    let snapshot = fs_ops::list_folders(state.watched_dir.as_path());
-    let _ = tx.send(folders_envelope(snapshot)).await;
+    // Push the root listing so a freshly-connected client renders the current
+    // state of the watched directory immediately.
+    let snapshot = fs_ops::list_entries(state.watched_dir.as_path(), &RelPath::root())
+        .unwrap_or_default();
+    let _ = tx
+        .send(entries_envelope(WsPayloadEntries {
+            path: String::new(),
+            entries: snapshot,
+        }))
+        .await;
 
     let last_seen = Arc::new(Mutex::new(Instant::now()));
 
     tokio::spawn(read(receiver, last_seen.clone(), tx.clone(), state.clone()));
     tokio::spawn(heartbeat(tx.clone(), last_seen.clone()));
-    tokio::spawn(forward_folders(state.folders_tx.subscribe(), tx.clone()));
+    tokio::spawn(forward_entries(state.entries_tx.subscribe(), tx.clone()));
     tokio::spawn(write(sender, rx));
 }
 
@@ -60,17 +67,17 @@ async fn read(
                 *last_seen.lock().await = Instant::now();
                 match msg {
                     Message::Text(text) => {
-                        if let Ok(envelope) = serde_json::from_str::<WsEnvelope>(&text) {
-                            if let WsMessage::Command(payload) = envelope.message {
-                                // Each command runs as its own task so operations
-                                // are tracked (and can run) concurrently.
-                                tokio::spawn(dispatch_command(
-                                    envelope.correlation_id,
-                                    payload,
-                                    tx.clone(),
-                                    state.clone(),
-                                ));
-                            }
+                        if let Ok(envelope) = serde_json::from_str::<WsEnvelope>(&text)
+                            && let WsMessage::Command(payload) = envelope.message
+                        {
+                            // Each command runs as its own task so operations are
+                            // tracked (and can run) concurrently.
+                            tokio::spawn(dispatch_command(
+                                envelope.correlation_id,
+                                payload,
+                                tx.clone(),
+                                state.clone(),
+                            ));
                         }
                     }
                     Message::Close(frame) => {
@@ -85,6 +92,66 @@ async fn read(
                 break;
             }
         }
+    }
+}
+
+/// What a successful command asks the dispatcher to do next. Reads reply only to
+/// the requester; mutations refresh the *parent* directory for every client.
+enum Effect {
+    Reply { path: String, entries: Vec<Entry> },
+    BroadcastDir { parent: RelPath },
+}
+
+struct CommandSuccess {
+    log_message: String,
+    effect: Effect,
+}
+
+/// All per-command knowledge lives here: which `fs_ops` call runs and which
+/// effect a generic FSM pump then interprets. `args[0]` is a root-relative path
+/// for every command, validated once by the caller before this runs.
+fn execute_command(
+    root: &Path,
+    command: &Command,
+    relative: &RelPath,
+) -> Result<CommandSuccess, FsError> {
+    match command {
+        Command::List => {
+            let entries = fs_ops::list_entries(root, relative)?;
+            Ok(CommandSuccess {
+                log_message: describe_success(command, relative.as_str()),
+                effect: Effect::Reply {
+                    path: relative.as_str().to_string(),
+                    entries,
+                },
+            })
+        }
+        Command::Mkdir => {
+            fs_ops::create_folder(root, relative)?;
+            Ok(mutation_success(command, relative))
+        }
+        Command::Rmdir => {
+            fs_ops::remove_folder(root, relative)?;
+            Ok(mutation_success(command, relative))
+        }
+        Command::Touch => {
+            fs_ops::create_file(root, relative)?;
+            Ok(mutation_success(command, relative))
+        }
+        Command::Rm => {
+            fs_ops::remove_file(root, relative)?;
+            Ok(mutation_success(command, relative))
+        }
+    }
+}
+
+/// A mutation changed `relative`; its parent directory's listing is now stale.
+fn mutation_success(command: &Command, relative: &RelPath) -> CommandSuccess {
+    CommandSuccess {
+        log_message: describe_success(command, relative.as_str()),
+        effect: Effect::BroadcastDir {
+            parent: relative.parent(),
+        },
     }
 }
 
@@ -109,34 +176,19 @@ async fn dispatch_command(
         transition(fsm_state, TaskEvent::Start).expect("Pending + Start is a valid transition");
     send_operation(&tx, &op_id, &command, &args, &fsm_state).await;
 
-    // Execute the filesystem operation.
-    let name = args.first().cloned().unwrap_or_default();
-    let result = match command {
-        Command::Mkdir => fs_ops::create_folder(root, &name),
-        Command::Rmdir => fs_ops::remove_folder(root, &name),
-        Command::List => Ok(()),
-        Command::Touch | Command::Rm => Err(FsError::Io("not implemented yet".into())),
+    // Validate the path once (args[0] is a root-relative path for every command),
+    // then execute.
+    let outcome = match RelPath::parse(args.first().map(String::as_str).unwrap_or("")) {
+        Ok(relative) => execute_command(root, &command, &relative),
+        Err(err) => Err(err),
     };
 
-    match result {
-        Ok(()) => {
+    match outcome {
+        Ok(success) => {
             fsm_state = transition(fsm_state, TaskEvent::Success)
                 .expect("Running + Success is a valid transition");
-            send_log(&tx, &describe_success(&command, &name)).await;
-
-            match command {
-                // List doesn't mutate the FS, so reply directly to the requester.
-                Command::List => {
-                    send_folders(&tx, fs_ops::list_folders(root)).await;
-                }
-                // mkdir/rmdir changed the FS: broadcast a fresh snapshot to every
-                // client immediately (the watcher is the safety net for changes
-                // made outside the app).
-                Command::Mkdir | Command::Rmdir => {
-                    let _ = state.folders_tx.send(fs_ops::list_folders(root));
-                }
-                Command::Touch | Command::Rm => { /* not implemented yet */ }
-            }
+            send_log(&tx, &success.log_message).await;
+            apply_effect(&tx, &state, success.effect).await;
         }
         Err(err) => {
             let reason = err.to_string();
@@ -154,27 +206,51 @@ async fn dispatch_command(
     send_operation(&tx, &op_id, &command, &args, &fsm_state).await;
 }
 
-fn describe_success(command: &Command, name: &str) -> String {
-    match command {
-        Command::Mkdir => format!("created folder \"{name}\""),
-        Command::Rmdir => format!("removed folder \"{name}\""),
-        Command::List => format!("listed contents of \"{name}\""),
-        Command::Touch => format!("created file \"{name}\""),
-        Command::Rm => format!("removed file \"{name}\""),
+/// Interpret a successful command's effect: reply to the requester (reads) or
+/// broadcast the refreshed parent directory to every client (mutations).
+async fn apply_effect(tx: &mpsc::Sender<WsEnvelope>, state: &AppState, effect: Effect) {
+    match effect {
+        Effect::Reply { path, entries } => {
+            send_entries(tx, &path, entries).await;
+        }
+        Effect::BroadcastDir { parent } => {
+            // Broadcast immediately; the watcher is the safety net for changes
+            // made outside the app.
+            if let Ok(entries) = fs_ops::list_entries(state.watched_dir.as_path(), &parent) {
+                let _ = state.entries_tx.send(WsPayloadEntries {
+                    path: parent.as_str().to_string(),
+                    entries,
+                });
+            }
+        }
     }
 }
 
-/// Drain the shared folder broadcast into this connection's outbound channel, so
-/// watcher events and other clients' changes reach this client in real time.
-async fn forward_folders(mut rx: broadcast::Receiver<Vec<String>>, tx: mpsc::Sender<WsEnvelope>) {
+fn describe_success(command: &Command, name: &str) -> String {
+    let target = if name.is_empty() { "root" } else { name };
+    match command {
+        Command::Mkdir => format!("created folder \"{target}\""),
+        Command::Rmdir => format!("removed folder \"{target}\""),
+        Command::List => format!("listed \"{target}\""),
+        Command::Touch => format!("created file \"{target}\""),
+        Command::Rm => format!("removed \"{target}\""),
+    }
+}
+
+/// Drain the shared addressed-entries broadcast into this connection's outbound
+/// channel, so watcher events and other clients' changes reach this client.
+async fn forward_entries(
+    mut rx: broadcast::Receiver<WsPayloadEntries>,
+    tx: mpsc::Sender<WsEnvelope>,
+) {
     loop {
         match rx.recv().await {
-            Ok(folders) => {
-                if tx.send(folders_envelope(folders)).await.is_err() {
+            Ok(payload) => {
+                if tx.send(entries_envelope(payload)).await.is_err() {
                     break; // client gone
                 }
             }
-            // We only care about the latest snapshot, so a lag just means skip ahead.
+            // A lagging slow consumer just skips ahead to the latest snapshots.
             Err(broadcast::error::RecvError::Lagged(_)) => continue,
             Err(broadcast::error::RecvError::Closed) => break,
         }
@@ -191,22 +267,16 @@ fn envelope(correlation_id: String, message: WsMessage) -> WsEnvelope {
     }
 }
 
-fn folders_envelope(folders: Vec<String>) -> WsEnvelope {
-    let entries = folders
-        .into_iter()
-        .map(|name| Entry {
-            name,
-            kind: EntryKind::Dir,
-        })
-        .collect::<Vec<Entry>>();
+fn entries_envelope(payload: WsPayloadEntries) -> WsEnvelope {
+    envelope(Uuid::new_v4().to_string(), WsMessage::Entries(payload))
+}
 
-    envelope(
-        Uuid::new_v4().to_string(),
-        WsMessage::Entries(WsPayloadEntries {
-            path: String::new(),
-            entries,
-        }),
-    )
+async fn send_entries(tx: &mpsc::Sender<WsEnvelope>, path: &str, entries: Vec<Entry>) {
+    let message = WsMessage::Entries(WsPayloadEntries {
+        path: path.to_string(),
+        entries,
+    });
+    let _ = tx.send(envelope(Uuid::new_v4().to_string(), message)).await;
 }
 
 async fn send_operation(
@@ -225,10 +295,6 @@ async fn send_operation(
     let _ = tx
         .send(envelope(id.to_string(), WsMessage::Operation(view)))
         .await;
-}
-
-async fn send_folders(tx: &mpsc::Sender<WsEnvelope>, folders: Vec<String>) {
-    let _ = tx.send(folders_envelope(folders)).await;
 }
 
 async fn send_log(tx: &mpsc::Sender<WsEnvelope>, message: &str) {

@@ -25,3 +25,4 @@ uuid = { version = "1.23.4", features = ["v4"] }
 chrono = "0.4.45"
 notify = "8.2.0"
 specta = { version = "1.0.5", features = ["export", "typescript"] }
+notify-debouncer-full = "0.7.0"

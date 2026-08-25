@@ -48,14 +48,15 @@ pub struct OperationView {
     pub state: TaskState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryKind {
     Dir,
     File,
+    Symlink,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Entry {
     pub name: String,
     pub kind: EntryKind,
