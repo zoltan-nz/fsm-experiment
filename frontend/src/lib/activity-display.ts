@@ -1,7 +1,7 @@
 import type { Component } from 'svelte';
-import { Ban, CircleCheck, CircleX, Clock, LoaderCircle, RotateCcw, Wifi, WifiOff } from '@lucide/svelte';
+import { Ban, CircleCheck, CircleX, Clock, FileText, Folder, Link2, LoaderCircle, RotateCcw, Wifi, WifiOff } from '@lucide/svelte';
 import { WsReadyState } from '$lib/types/index.js';
-import type { OperationView } from '$lib/types/index.js';
+import type { EntryKind, OperationView } from '$lib/types/index.js';
 import type { TaskStateKind } from '$lib/task-state.js';
 
 export type AccentRole = 'surface' | 'primary' | 'success' | 'error' | 'warning';
@@ -67,6 +67,16 @@ export const BADGE: Record<TaskStateKind, string> = {
 	Failed: 'preset-tonal-error',
 	Cancelled: 'preset-tonal-warning',
 	Reset: 'preset-tonal-surface'
+};
+
+// Icon, human label, and Tailwind colour per entry kind — same literal-class
+// lookup pattern as ACCENT/STATE_META/BADGE/CONN, so a directory listing renders
+// its rows from one source of truth. Symlinks are warning-tinted to signal they
+// are inert (listed and removable, never followed).
+export const ENTRY_KIND: Record<EntryKind, { icon: Component; label: string; class: string }> = {
+	dir: { icon: Folder, label: 'Folder', class: 'text-primary-400' },
+	file: { icon: FileText, label: 'File', class: 'text-surface-400' },
+	symlink: { icon: Link2, label: 'Symlink', class: 'text-warning-400' }
 };
 
 export const CONN: Record<WsReadyState, { label: string; icon: Component; class: string; spin?: true }> = {

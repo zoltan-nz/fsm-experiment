@@ -2,4 +2,4 @@
 	import FolderPanel from '$lib/components/folder/FolderPanel.svelte';
 </script>
 
-<FolderPanel />
+<FolderPanel path="" />

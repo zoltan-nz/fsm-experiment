@@ -1,5 +1,6 @@
 import { WsReadyState } from '$lib/types/index.js';
-import type { WsEnvelope, WsMessage, Command, OperationView } from '$lib/types/index.js';
+import type { WsEnvelope, WsMessage, Command, Entry, OperationView } from '$lib/types/index.js';
+import { applyEntries } from '$lib/entries-cache.js';
 
 const MAX_OPERATIONS = 50;
 const INITIAL_DELAY_MS = 1_000;
@@ -7,7 +8,8 @@ const MAX_DELAY_MS = 30_000;
 
 export class FsmSocket {
 	status = $state<WsReadyState>(WsReadyState.connecting);
-	folders = $state<string[]>([]);
+	// One entry list per directory, keyed by root-relative path ("" = root).
+	entries = $state<Record<string, Entry[]>>({});
 	operations = $state<OperationView[]>([]);
 	logs = $state<string[]>([]);
 	messages = $state<WsEnvelope[]>([]);
@@ -77,7 +79,7 @@ export class FsmSocket {
 				this.#applyOperation(envelope.payload);
 				break;
 			case 'Entries':
-				this.folders = envelope.payload.entries.map((entry) => entry.name);
+				this.entries = applyEntries(this.entries, envelope.payload);
 				break;
 			case 'Log':
 				this.logs = [...this.logs, envelope.payload.message];
@@ -111,20 +113,29 @@ export class FsmSocket {
 		return envelope.correlation_id;
 	}
 
-	#command(command: Command, args: string[]): string {
-		return this.send({ type: 'Command', payload: { command, args } });
+	// Every command's args[0] is a root-relative path ("" = the watched root).
+	#command(command: Command, path: string): string {
+		return this.send({ type: 'Command', payload: { command, args: [path] } });
 	}
 
-	mkdir(name: string): string {
-		return this.#command('mkdir', [name]);
+	list(path = ''): string {
+		return this.#command('list', path);
 	}
 
-	rmdir(name: string): string {
-		return this.#command('rmdir', [name]);
+	mkdir(path: string): string {
+		return this.#command('mkdir', path);
 	}
 
-	list(): string {
-		return this.#command('list', []);
+	rmdir(path: string): string {
+		return this.#command('rmdir', path);
+	}
+
+	touch(path: string): string {
+		return this.#command('touch', path);
+	}
+
+	rm(path: string): string {
+		return this.#command('rm', path);
 	}
 
 	close(): void {
