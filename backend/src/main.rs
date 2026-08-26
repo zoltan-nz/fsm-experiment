@@ -6,6 +6,7 @@ mod watch;
 mod ws;
 
 use crate::state::AppState;
+use crate::types::WsPayloadEntries;
 use crate::ws::ws_handler;
 use anyhow::Result;
 use axum::Router;
@@ -35,17 +36,18 @@ async fn main() -> Result<()> {
     std::fs::create_dir_all(watched_dir.as_path())?;
     println!("Watching folder: {}", watched_dir.display());
 
-    // Fan-out channel for folder snapshots: the watcher and the `List` command
-    // publish here, every WebSocket connection subscribes.
-    let (folders_tx, _) = broadcast::channel::<Vec<String>>(16);
+    // Fan-out channel for addressed directory snapshots: the watcher and
+    // mutating commands publish one payload per changed directory, every
+    // WebSocket connection subscribes.
+    let (entries_tx, _) = broadcast::channel::<WsPayloadEntries>(64);
 
-    // Keep the watcher alive for the lifetime of the process (dropping it stops
-    // watching).
-    let _watcher = watch::start_watcher(watched_dir.clone(), folders_tx.clone())?;
+    // Keep the debounced watcher alive for the lifetime of the process (dropping
+    // it stops watching).
+    let _watcher = watch::start_watcher(watched_dir.clone(), entries_tx.clone())?;
 
     let state = AppState {
         watched_dir,
-        folders_tx,
+        entries_tx,
     };
 
     let routes = Router::new()

@@ -2,6 +2,33 @@
 
 A real-time, type-safe Finite State Machine that invokes terminal commands and tracks their lifecycle over WebSockets (HTTP/2 + TLS).
 
+## What it does
+
+Browse a sandboxed directory from the browser and create or delete folders and
+files in it. Every operation runs through a backend Finite State Machine
+(Pending → Running → Completed | Failed), and each transition is streamed to the
+UI so you can watch the lifecycle rather than just its result.
+
+Browsing is **lazy and path-addressed**: one request lists exactly one
+directory, and the tree is composed client-side as you drill in via
+`/browse/<path>`. The server never walks a subtree. Directories, files, and
+symlinks all appear in the same listing, each tagged with its kind. Symlinks are
+listed and deletable but never followed, which is what keeps the walk finite on
+a filesystem that is really a graph.
+
+A debounced filesystem watcher pushes changes made outside the app (a `mkdir` in
+your terminal, say) to every connected client, re-listing only the directories
+that actually changed.
+
+**Sandbox:** all operations are confined to the watched directory, set by
+`WATCHED_DIR` (default `backend/tmp`, created at startup). Paths are validated
+before use and resolved with every ancestor symlink expanded, so a link pointing
+outside the sandbox cannot be traversed through.
+
+> **Status:** the backend is mid-migration to this model and does not currently
+> compile. The lazy path-addressed listing, symlink handling, and debounced
+> watcher described above are the target design, not yet the shipped behaviour.
+
 ---
 
 ## Prerequisites
@@ -57,9 +84,26 @@ Open `https://localhost:3000` — the WebSocket connects over **HTTP/2**.
 Stop with `Ctrl-C`.
 
 ### Generate TypeScript types
+Exports every `specta`-derived Rust type into `frontend/src/lib/types/bindings.ts`.
+Re-run after changing anything in `backend/src/types.rs` — `bindings.ts` is
+generated, never hand-edited.
 ```bash
 cd backend
 cargo run --bin export_types
+```
+
+### Choose the sandbox directory
+Every filesystem operation is confined to this directory, which is created at
+startup if missing.
+```bash
+WATCHED_DIR=/tmp/my-sandbox cargo run   # default: ./tmp (i.e. backend/tmp)
+```
+
+### Tests
+```bash
+cd backend  && cargo test && cargo clippy -- -D warnings
+cd frontend && pnpm check && pnpm lint && pnpm test:unit -- --run
+cd frontend && pnpm test:e2e            # Playwright, runs on the host
 ```
 
 ### Frontend dev server (hot reload)

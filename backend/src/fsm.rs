@@ -1,6 +1,11 @@
 use crate::types::TaskState;
 use thiserror::Error;
 
+/// The full set of FSM triggers. `transition` implements every one and the
+/// tests exercise them all; the WebSocket command layer currently fires only
+/// `Start`/`Success`/`Error`, so `Timeout`/`Abort`/`Retry` are reserved contract
+/// awaiting cancel/retry/timeout wiring.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum TaskEvent {
     Start,

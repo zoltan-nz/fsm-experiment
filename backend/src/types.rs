@@ -22,6 +22,8 @@ pub enum Command {
     Mkdir,
     Rmdir,
     List,
+    Touch,
+    Rm,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -46,18 +48,31 @@ pub struct OperationView {
     pub state: TaskState,
 }
 
-/// Snapshot of the subdirectories in the watched folder. Broadcast to every
-/// client on connect and on each filesystem watch event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    Dir,
+    File,
+    Symlink,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Entry {
+    pub name: String,
+    pub kind: EntryKind,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
-pub struct WsPayloadFolders {
-    pub folders: Vec<String>,
+pub struct WsPayloadEntries {
+    pub path: String,
+    pub entries: Vec<Entry>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Type)]
 #[serde(tag = "type", content = "payload")]
 pub enum WsMessage {
     Operation(OperationView),
-    Folders(WsPayloadFolders),
+    Entries(WsPayloadEntries),
     Log(WsPayloadLog),
     Command(WsPayloadCommand),
     Ping(WsPayloadPing),
